@@ -84,7 +84,8 @@ def read_bin(path: Path, n_days: int) -> np.ndarray:
 
 
 def read_calendar(root: Path) -> pd.DatetimeIndex:
-    return pd.DatetimeIndex(pd.to_datetime(pd.read_csv(Path(root) / "calendars" / "day.txt", header=None)[0]))
+    days = pd.read_csv(Path(root) / "calendars" / "day.txt", header=None)[0]
+    return pd.DatetimeIndex(pd.to_datetime(days), name="date")
 
 
 def read_instruments(root: Path, market: str) -> pd.DataFrame:

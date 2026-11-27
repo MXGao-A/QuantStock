@@ -16,3 +16,6 @@ log/
 # data (download with: python qlib_data.py --download)
 data_dir/
 *.zip
+
+# run outputs (train.py --out results); selected figures are copied to figures/
+results/

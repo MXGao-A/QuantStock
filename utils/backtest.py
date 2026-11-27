@@ -16,13 +16,18 @@ TRADING_DAYS = 252
 
 def topk_backtest(scores: np.ndarray, next_ret: np.ndarray, tradable: np.ndarray, topk: int = 30,
                   holding_period: int = 5, open_cost: float = 0.0005, close_cost: float = 0.0015,
-                  bench_ret: np.ndarray | None = None, dates=None) -> pd.DataFrame:
+                  bench_ret: np.ndarray | None = None, dates=None,
+                  members: np.ndarray | None = None) -> pd.DataFrame:
     """Simulate the strategy.
 
     scores    [D, N]  model score for day d, NaN for stocks that are not eligible on day d
     next_ret  [D, N]  return earned by a position chosen on day d (open d+1 -> open d+2)
     tradable  [D, N]  whether the stock can be traded at the open of d+1
     bench_ret [D]     benchmark return over the same interval
+    members   [D, N]  index membership on day d, for the equal-weight reference column (defaults to
+                      the stocks with a finite score). Membership rather than "has a score" matters on
+                      days where the data has no stock prices (2019-04-29/30 in the Qlib copy): the
+                      return across such a gap is booked on that day and must not be dropped.
     """
     D, N = scores.shape
     w = np.zeros(N)
@@ -52,7 +57,7 @@ def topk_backtest(scores: np.ndarray, next_ret: np.ndarray, tradable: np.ndarray
                        index=pd.Index(dates if dates is not None else np.arange(D), name="date"))
     if bench_ret is not None:
         out["benchmark"] = np.nan_to_num(bench_ret)
-    elig = np.isfinite(scores)
+    elig = np.isfinite(scores) if members is None else np.asarray(members, bool)
     out["equal_weight"] = np.where(elig, np.nan_to_num(next_ret), 0).sum(1) / np.maximum(elig.sum(1), 1)
     return out
 

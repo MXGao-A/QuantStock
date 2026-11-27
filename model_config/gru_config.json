@@ -1,0 +1,21 @@
+{
+    "model": "GRU",
+    "project_name": "CSI300",
+    "prediction_len": 5,
+    "rank_alpha": 1,
+    "batch_size": 8,
+    "num_workers": 0,
+    "use_gpu": false,
+    "seq_len": 20,
+    "learning_rate": 0.001,
+    "train_epochs": 10,
+    "train_stride": 1,
+    "early_stopping": 3,
+    "model_config": {
+        "hidden_size": 32,
+        "num_layers": 1,
+        "dropout": 0.0,
+        "d_ff": 64,
+        "c_out": 1
+    }
+}

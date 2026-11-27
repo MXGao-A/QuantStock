@@ -171,6 +171,20 @@ def test_backtest_rebalance_turnover_and_untradable_holdings():
     assert bt["gross"].abs().max() == 0
 
 
+def test_equal_weight_reference_keeps_returns_across_data_gaps():
+    """regression: the equal-weight reference averaged only stocks with a score, so on days with no
+    stock data (2019-04-29/30 in the Qlib copy) it dropped the return booked across the gap."""
+    D, N = 3, 2
+    scores = np.ones((D, N))
+    scores[1] = np.nan                                       # nobody has features on day 1
+    r = np.zeros((D, N))
+    r[1] = -0.05                                             # but the gap return lands on day 1
+    members = np.ones((D, N), bool)
+    bt = topk_backtest(scores, r, np.ones((D, N), bool), topk=2, holding_period=1, members=members)
+    assert bt["equal_weight"].iloc[1] == pytest.approx(-0.05)
+    assert bt["gross"].iloc[1] == pytest.approx(-0.05)       # the strategy holds through the gap
+
+
 def test_performance_definitions():
     """regression: Sortino used the std of negative returns instead of downside deviation."""
     r = np.array([0.01, -0.02, 0.03, -0.01, 0.0])
@@ -185,3 +199,10 @@ def test_performance_definitions():
 def test_config_split_dates_are_ordered():
     s = [pd.Timestamp(x) for k in ("train", "valid", "test") for x in config.SPLITS[k]]
     assert s == sorted(s)
+
+
+def test_reversal_baseline_uses_past_prices_only():
+    from baselines import reversal_scores
+    close = np.array([[10.0], [11.0], [12.0], [13.0], [14.0], [15.0], [99.0]])
+    s = reversal_scores(close, np.array([5]), lookback=5)
+    assert s[0, 0] == pytest.approx(-(15.0 / 10.0 - 1))      # day 6 (99) is not used

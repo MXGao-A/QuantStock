@@ -1,407 +1,196 @@
-# Stock Prediction Methods
+<div align="center">
 
-A comprehensive framework for stock return prediction and portfolio backtesting.
+# QuantStock
 
-## Overview
+**Cross-sectional stock selection on point-in-time CSI 300 data: LightGBM, XGBoost, LSTM, ALSTM, GRU and a Transformer, scored by rank IC and a costed top-k back-test**
 
-This repository implements various predictive models for stock returns, including Transformer-based architectures, LSTM networks, graph-based models (GAT, GCN), sequence models (GRU, TCN, Mamba), and tree-based models such as XGBoost and LightGBM. The framework provides a unified interface for training, validating, and backtesting these models on financial time series data with detailed performance metrics and visualization capabilities.
+[![tests](https://github.com/MXGao-A/QuantStock/actions/workflows/tests.yml/badge.svg)](https://github.com/MXGao-A/QuantStock/actions/workflows/tests.yml)
+![python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![stack](https://img.shields.io/badge/stack-PyTorch%20%C2%B7%20LightGBM%20%C2%B7%20XGBoost%20%C2%B7%20pandas-4B8BBE)
+![data](https://img.shields.io/badge/data-Qlib%20cn__data%20(daily)-8a8a8a)
+[![license](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
 
-## Key Features
+<img src="figures/test_nav.png" alt="Test-period growth of 1 for the six models (net of costs), the CSI 300 index and an equal-weight portfolio of CSI 300 members" width="100%">
 
-- **Multiple Model Architectures**: 
-  - Transformer-based models
-  - Recurrent Neural Networks (LSTM, GRU)
-  - Graph Neural Networks (GAT, GCN)
-  - Temporal Convolutional Networks (TCN)
-  - State Space Models (Mamba)
-  - Tree-based models (XGBoost, LightGBM)
-  - Diffusion models
-- **End-to-End Pipeline**: From data preprocessing to model training and evaluation
-- **Multiple Datasets**: Support for DOW30, NASDAQ100, and SSE50 stock indices
-- **Sophisticated Backtesting**: Implements a trading strategy with configurable parameters:
-  - Top-K stock selection based on model predictions (1 to N stocks)
-  - Customizable holding period (1 to N days)
-  - Performance comparison against market benchmark
-  - Detailed performance visualization
-- **Comprehensive Metrics**: 
-  - Sharpe ratio: Risk-adjusted return measure
-  - Sortino ratio: Downside risk-adjusted return
-  - Information ratio: Excess return per unit of tracking risk
-  - Maximum drawdown: Largest peak-to-trough decline
-  - Annualized return: Return normalized to yearly basis
-  - Total return: Cumulative return over the backtest period
-- **Detailed Logging**: Model-specific logging with performance tracking
-- **Results Export**: Save performance metrics, returns, and portfolio holdings to CSV and pickle files
+</div>
 
-## Project Structure
+Each trading day, every model scores the stocks that are in the CSI 300 on that day, using only
+information available at that day's close. The highest-scored `k` stocks are bought at the next open,
+held for `h` days, and the portfolio is compared with the CSI 300 index after commissions and stamp duty.
+The models are trained on 2012–2016, early-stopped on 2017, and evaluated once on 2018-01 to 2020-09.
 
-```
-├── pm/                     # Prediction model implementations
-│   ├── PM.py               # Base class for prediction models
-│   ├── PM_transformer.py   # Transformer-based prediction model
-│   ├── PM_lstm.py          # LSTM-based prediction model
-│   ├── PM_gru.py           # GRU-based prediction model
-│   ├── PM_gcn.py           # GCN-based prediction model
-│   ├── PM_diffusion.py     # Diffusion-based prediction model
-│   ├── PM_xgboost.py       # XGBoost-based prediction model
-│   └── PM_lightgbm.py      # LightGBM-based prediction model
-├── models/                 # Model architectures
-│   ├── Transformer_dir/    # Transformer model architecture
-│   ├── LSTM.py             # LSTM model architecture
-│   ├── GRU.py              # GRU model architecture
-│   ├── GAT.py              # Graph Attention Network architecture
-│   ├── GCN.py              # Graph Convolutional Network architecture
-│   ├── TCN.py              # Temporal Convolutional Network architecture
-│   ├── Mamba.py            # Mamba state space model architecture
-│   ├── GBDT.py             # Gradient Boosting Decision Trees
-│   └── diffusion_stock.py  # Diffusion model for stock prediction
-├── model_config/           # Configuration files for different models
-├── FinTSB/                 # Financial Time Series Benchmark configurations
-│   └── configs/            # YAML configuration files for models
-├── data_dir/               # Dataset directory
-│   ├── DOW30/              # Dow Jones 30 dataset
-│   ├── NASQ100/            # NASDAQ 100 dataset
-│   └── SSE50/              # Shanghai Stock Exchange 50 dataset
-├── stock_data_handle.py    # Data loading and preprocessing
-├── utils/                  # Utility functions
-│   ├── metrics.py          # Performance metrics calculations
-│   ├── metrics_object.py   # Metric object implementations
-│   ├── masking.py          # Masking utilities
-│   ├── tools.py            # General utility tools
-│   └── preprocess.py       # Data preprocessing utilities
-├── train.py                # Training script for individual models
-├── train_all_models.py     # Script to train all models
-└── log/                    # Logging directory
-    └── backtest_results/   # Backtest results and performance metrics
-```
+> [!NOTE]
+> **History.** The first version (April 2025) was written under my older GitHub account
+> [`trader-jackson`](https://github.com/trader-jackson); the model architectures in `models/`, the
+> pairwise ranking loss and the top-k / holding-period back-test idea draw on
+> [FinTSB](https://github.com/ZhangXFeng/FinTSB) and [StockFormer](https://github.com/gyCSR/StockFormer).
+> The November 2026 revision replaced the data pipeline with a direct reader of the public Qlib China A-share
+> dataset, fixed the correctness bugs listed under [Bugs fixed](#bugs-fixed), added a cost-aware back-test,
+> baselines, tests and CI, and produced every result below.
 
-## Usage
+## At a glance
 
-### Model Configuration
+RESULTS_AT_A_GLANCE
 
-Each model type has a corresponding JSON configuration file in the `model_config` directory. These files define all parameters needed for model training and evaluation.
+## Contents
 
-```json
-// Example: transformer_config.json
-{
-    "model": "Transformer",
-    "project_name": "DOW30",
-    "root_path": "data_dir",
-    "data_dict": {
-        "DOW30": {
-            "dataset_name": "DOW",
-            "full_stock_path": "DOW30"
-        },
-        "SSE30": {
-            "dataset_name": "SSE",
-            "full_stock_path": "SSE50"
-        },
-        "NASDAQ100": {
-            "dataset_name": "NAS",
-            "full_stock_path": "NASQ100"
-        }
-    },
-    "seq_len": 60,
-    "prediction_len": 5,
-    "rank_alpha": 1,
-    "batch_size": 32,
-    "num_workers": 1,
-    "learning_rate": 3e-4,
-    "train_epochs": 50,
-    "use_multi_gpu": false,
-    "use_gpu": true,
-    "enc_in": 13,
-    "dec_in": 13,
-    "c_out": 1,
-    "d_model": 256,
-    "n_heads": 4,
-    "e_layers": 2,
-    "d_layers": 1,
-    "d_ff": 512,
-    "dropout": 0.3,
-    "activation": "gelu"
-}
-```
+- [Quick start](#quick-start)
+- [Data and timing](#data-and-timing)
+- [Results](#results)
+- [What was changed](#what-was-changed)
+- [Bugs fixed](#bugs-fixed)
+- [Repository layout](#repository-layout)
+- [Status and limitations](#status-and-limitations)
+- [Credits and licence](#credits-and-licence)
 
-### Model Training
-
-```python
-# Example: Training a Transformer model
-from pm.PM_transformer import PM_Transformer
-import types
-import json
-from utils.tools import dict_to_namespace
-
-# Load configuration from JSON file
-with open("model_config/transformer_config.json", "r") as f:
-    config_dict = json.load(f)
-
-# Convert to namespace for easier access
-args = dict_to_namespace(config_dict)
-
-# Set device
-import torch
-device = torch.device("cuda:0" if args.use_gpu else "cpu")
-args.device = device
-
-# Load data
-from stock_data_handle import Stock_Data
-stock_data = Stock_Data(
-    dataset_name=args.data_dict[args.project_name]["dataset_name"],
-    full_stock_path=args.data_dict[args.project_name]["full_stock_path"],
-    window_size=args.seq_len,
-    root_path=args.root_path,
-    prediction_len=args.prediction_len,
-    scale=True
-)
-
-# Initialize and train model
-model = PM_Transformer(args, stock_data)
-trained_model = model.train()
-```
-
-### Training All Models
-
-The repository provides a script to train all available models:
+## Quick start
 
 ```bash
-python train_all_models.py --project_name DOW30
+git clone https://github.com/MXGao-A/QuantStock.git && cd QuantStock
+pip install -r requirements.txt          # CPU torch is enough
+
+python -m pytest -q                      # 23 tests, about 1 minute, no data needed
+python train.py --config model_config/lstm_config.json --data synthetic --epochs 1   # offline smoke run
 ```
 
-### Backtesting
+The synthetic market (`qlib_data.synthetic_panel`) only exercises the pipeline end to end; numbers
+produced on it say nothing about real markets.
 
-The framework provides a comprehensive backtesting functionality that allows you to evaluate model performance with different parameters:
+For real results, download the Qlib dataset (about 200 MB, unpacked to `~/.qlib/qlib_data/cn_data`) and run:
 
-```python
-# Backtest with top-5 stocks and 10-day holding period
-results = model.backtest(topk=5, holding_period=10)
-
-# Try different configurations
-results_top1 = model.backtest(topk=1, holding_period=5)  # More concentrated portfolio
-results_top10 = model.backtest(topk=10, holding_period=5)  # More diversified portfolio
-results_longer = model.backtest(topk=5, holding_period=20)  # Longer holding period
+```bash
+python qlib_data.py --download           # or point --qlib-root at an existing copy
+python train.py --config model_config/lgbm_config.json --data qlib --topk 30 --hold 5   # ~30 s
+./run_all.sh                             # all six models + baselines + table + figure, ~15-20 min on 2 cores
 ```
 
-Backtesting results include detailed performance metrics that are automatically logged and saved to CSV files in the `log/backtest_results/` directory.
+Each run writes `results/<project>_<model>/report.json` (config, split dates, rank IC, back-test tables),
+daily back-test CSVs, a NAV plot and the training log. Every run in this README peaked below 0.9 GB of RAM.
 
-## Performance Metrics
+## Data and timing
 
-The framework calculates and reports the following performance metrics:
+**Dataset.** The public Qlib China A-share daily dataset (the copy Microsoft Qlib / RD-Agent use; mirror
+`https://github.com/SunsetWolf/qlib_dataset/releases/download/v0/qlib_data_cn_1d_latest.zip`), 1999-11 to
+2020-09-25, about 3,875 stocks, split/dividend-adjusted OHLCV. `qlib_data.py` reads the `.day.bin` files
+directly with NumPy (about 40 lines); the `qlib` package is not needed. The dataset is not committed.
 
-- **Strategy Performance**:
-  - Sharpe Ratio: Risk-adjusted return
-  - Sortino Ratio: Downside risk-adjusted return
-  - Maximum Drawdown: Largest peak-to-trough decline
-  - Annualized Return: Return annualized to yearly basis
-  - Total Return: Cumulative return over the backtest period
+**Universe.** `instruments/csi300.txt` lists every membership spell with entry and exit dates. All 597
+stocks that were CSI 300 members at any time between 2012 and 2020 are loaded, and on each day only the
+stocks that were members *on that day* can be scored, bought, or count in the equal-weight reference, so
+there is no survivorship bias from using today's constituents.
 
-- **Benchmark Comparison**:
-  - Market returns (equal-weighted portfolio of all stocks)
-  - Information Ratio: Excess return per unit of tracking risk
+**Split** (chronological, `config.SPLITS`): train 2012-01-04 to 2016-12-22, validation 2017-01-03 to
+2017-12-21, test 2018-01-02 to 2020-09-23. The last `h + 1` days of train and validation are purged so that
+no label reaches into the next period. Feature standardisation uses training-period statistics only.
 
-## Backtesting Results
+**Timing.**
 
-Backtesting results are automatically saved to the `log/backtest_results/` directory with the following structure:
+| | |
+|---|---|
+| Features for day t | 13 scale-free features from prices up to the close of day t (1-day return, open/high/low relative to close, volume relative to its 20-day mean, MACD, Bollinger bands, RSI-30, CCI-30, DX-30, 30/60-day SMA relative to close); window of `seq_len` days |
+| Decision | after the close of day t |
+| Execution | open of day t+1; a stock that is suspended or opens ±9.5% from the previous close (limit move) cannot be traded that day, and a held one stays in the book |
+| Label | `open[t+1+h] / open[t+1] − 1`, h = 5, cross-sectionally z-scored for training |
+| Back-test | equal weight in the top `k`, rebalanced every `h` days, weights drift in between; daily returns open-to-open |
+| Costs | 0.05% of value bought, 0.15% of value sold (commission plus 0.1% stamp duty) |
+| Benchmark | CSI 300 index `SH000300` (open-to-open), plus an equal-weight portfolio of the day's CSI 300 members |
 
-```
-log/
-└── backtest_results/
-    ├── Transformer/
-    │   ├── perf_top1_hold5.csv   # Performance metrics for top-1 strategy with 5-day holding
-    │   ├── perf_top10_hold5.csv  # Performance metrics for top-10 strategy with 5-day holding
-    │   └── ... 
-    ├── LSTM/
-    │   ├── perf_top5_hold3.csv   # Performance metrics for top-5 strategy with 3-day holding
-    │   └── ...
-    └── ...
-```
+## Results
 
-Each CSV file contains detailed performance metrics including daily returns, cumulative returns, drawdowns, and benchmark comparisons. The framework also generates performance plots that visualize the strategy's performance against the benchmark.
+RESULTS_SECTION
 
-## Model-Specific Configurations
+## What was changed
 
-The framework supports various model architectures, each with its own configuration parameters:
+- **Data**: the bundled DOW30 / NASDAQ100 / SSE50 CSVs (about 530k lines, pre-split, fixed ticker
+  lists) and the yfinance downloader were removed and replaced with `qlib_data.py`, a direct reader of the
+  Qlib dataset with point-in-time index membership, plus a synthetic market for tests.
+- **Features**: the original inputs were raw price and volume levels and raw indicator levels, standardised
+  across all stocks together, so a ¥100 stock and a ¥5 stock looked different for no economic reason.
+  They are now ratios and returns (same indicators, made relative to the close).
+- **Pipeline**: one base class (`pm/PM.py`) with a masked loss, training loop, best-epoch restore, scoring
+  and the back-test; the five per-model copies of the training and back-test loops were removed. The
+  GRU draft was ported (`pm/PM_gru.py`). `train.py` runs any model from its JSON config; `baselines.py`
+  and `summarize_results.py` produce the comparison table and figure.
+- **Back-test** (`utils/backtest.py`): next-open execution, untradable days, weight drift, turnover,
+  costs, the index benchmark and an equal-weight reference.
+- **Housekeeping**: removed tracked `__pycache__` files, ten 17 MB checkpoints, logs and the notebook;
+  added `requirements.txt`, `.gitignore`, tests and a GitHub Actions workflow (replacing the unused
+  PyPI-publishing template workflow; the project has no package metadata).
 
-### Transformer
-```json
-{
-    "model": "Transformer",
-    "seq_len": 60,           // Input sequence length
-    "prediction_len": 5,     // Prediction horizon
-    "rank_alpha": 1,         // Weight for rank loss
-    "enc_in": 13,           // Input dimension
-    "dec_in": 13,           // Decoder input dimension
-    "c_out": 1,             // Output dimension
-    "d_model": 256,         // Model dimension
-    "n_heads": 4,           // Number of attention heads
-    "e_layers": 2,          // Number of encoder layers
-    "d_layers": 1,          // Number of decoder layers
-    "d_ff": 512,            // Dimension of feed-forward network
-    "dropout": 0.3,         // Dropout rate
-    "activation": "gelu"    // Activation function
-}
-```
+## Bugs fixed
 
-### LSTM/ALSTM
-```json
-{
-    "model": "LSTM",
-    "seq_len": 60,           // Input sequence length
-    "prediction_len": 1,     // Prediction horizon
-    "rank_alpha": 1,         // Weight for rank loss
-    "model_config": {
-        "input_size": 5,      // Input feature dimension
-        "hidden_size": 128,   // Hidden state dimension
-        "num_layers": 2,      // Number of LSTM layers
-        "dropout": 0.05,      // Dropout rate
-        "bidirectional": true, // Whether to use bidirectional LSTM
-        "attention": true,    // Whether to use attention mechanism
-        "noise_level": 0.0,   // Noise level for regularization
-        "d_ff": 256,          // Dimension of feed-forward network
-        "c_out": 1            // Output dimension
-    }
-}
-```
+Bugs in the April 2025 version, each with a regression test in `tests/` where practical:
 
-### XGBoost
-```json
-{
-    "model": "XGBoost",
-    "seq_len": 60,           // Input sequence length
-    "prediction_len": 1,     // Prediction horizon
-    "rank_alpha": 1,         // Weight for rank loss
-    "model_config": {
-        "max_depth": 6,        // Maximum tree depth
-        "min_child_weight": 1, // Minimum sum of instance weight needed in a child
-        "subsample": 0.8,      // Subsample ratio of training instances
-        "colsample_bytree": 0.8, // Subsample ratio of columns for each tree
-        "gamma": 0,            // Minimum loss reduction required for a split
-        "reg_alpha": 0,        // L1 regularization term
-        "reg_lambda": 1,       // L2 regularization term
-        "learning_rate": 0.1,   // Learning rate
-        "n_estimators": 100,   // Number of boosting rounds
-        "early_stopping_rounds": 10 // Early stopping rounds
-    }
-}
-```
+1. **Same-bar look-ahead.** The label was `close[t+h] / close[t] − 1` with features that include
+   `close[t]`, and the back-test earned that return as if bought at the same close the signal was computed
+   from. Now: decide after the close, trade at the next open, open-to-open label (`test_label_is_next_open_to_open`).
+2. **Labels leaked across the split.** Labels were computed on train+valid+test concatenated, so the last
+   `h` training labels used validation-period prices. Now purged (`test_split_is_chronological_and_purged`).
+3. **Scaler fitted on the full sample.** `StandardScaler.fit_transform` ran on train, validation and test
+   together. Now fitted on the training period only (`test_scaler_fitted_on_training_period_only`).
+4. **Back-test compounded the h-day forward return every day.** With `prediction_len = 5` each day's
+   "daily" return was a 5-day return, overlapping with the next four days, which inflates returns roughly
+   five-fold. Now one-day returns are compounded (`test_backtest_compounds_one_day_returns_and_charges_costs`).
+5. **The "market" benchmark was not a market.** It was the mean of the same 5-day labels over the fixed
+   ticker list. Now the CSI 300 index plus an equal-weight member portfolio, both one-day open-to-open.
+6. **No transaction costs and no turnover accounting.** Added.
+7. **Survivorship bias.** A fixed list of current index constituents was used for the whole history, and
+   the code reshaped the long table into `[days, stocks]` assuming every stock traded every day. Now
+   point-in-time membership with explicit masks (`test_universe_mask_is_point_in_time`).
+8. **Rank IC was not a rank correlation.** It correlated `argsort` outputs (positions of the sorted
+   elements), not ranks. Now Spearman (`test_rank_ic_is_spearman`).
+9. **Sortino ratio** used the standard deviation of the negative returns instead of the downside
+   deviation (`test_performance_definitions`).
+10. **The test DataLoader used `drop_last=True`**, silently dropping the last days of the test set
+    (`test_test_loader_keeps_every_day`).
+11. **Training metrics accumulated across epochs** (the meters were created once before the loop), and
+    test-set metrics were computed every epoch during training. Now fresh meters per epoch, and the test
+    set is touched once, after model selection on the validation set.
+12. **Crashes**: the LSTM configs set `input_size = 5` while the data had 13 features; the XGBoost wrapper
+    called `.get` on a `SimpleNamespace`; both tree wrappers passed `fit` arguments removed in
+    xgboost ≥ 2 / lightgbm ≥ 4, and the LightGBM wrapper ignored most of its config; `utils/tools.py`
+    imported `shortuuid` (not a dependency) at module level; `np.Inf` no longer exists in NumPy 2;
+    the GRU / GCN / diffusion modules imported `from PM import PM`, which fails.
 
-### LightGBM
-```json
-{
-    "model": "LightGBM",
-    "seq_len": 60,           // Input sequence length
-    "prediction_len": 1,     // Prediction horizon
-    "rank_alpha": 1,         // Weight for rank loss
-    "model_config": {
-        "num_leaves": 31,      // Number of leaves in one tree
-        "max_depth": -1,       // Maximum tree depth (-1 means no limit)
-        "learning_rate": 0.1,   // Learning rate
-        "n_estimators": 100,   // Number of boosting rounds
-        "subsample": 0.8,      // Subsample ratio of training instances
-        "colsample_bytree": 0.8, // Subsample ratio of columns for each tree
-        "reg_alpha": 0.0,      // L1 regularization term
-        "reg_lambda": 1.0,     // L2 regularization term
-        "min_child_samples": 20, // Minimum number of data needed in a leaf
-        "early_stopping_rounds": 10 // Early stopping rounds
-    }
-}
-```
+Found while reviewing the interrupted rewrite (November 2026):
 
-## Datasets
+13. **Equal-weight reference dropped returns across data gaps.** The Qlib copy has no stock prices on
+    2019-04-29 and 2019-04-30. Returns across the gap are booked on that day, but the equal-weight
+    reference averaged only stocks with a score that day (none), so it silently skipped the move. It
+    now averages over index members (`test_equal_weight_reference_keeps_returns_across_data_gaps`).
+    Found because random stock picks lagged the equal-weight reference by about 3% a year, far more
+    than chance; after the fix the gap is within noise (+1.0 ± 0.6% at daily rebalancing, −0.8 ± 0.5%
+    at 5-day rebalancing, 40 seeds each).
 
-The framework includes support for multiple stock market indices:
-
-- **DOW30**: Dow Jones Industrial Average (30 stocks)
-- **NASDAQ100**: NASDAQ 100 Index (100 stocks)
-- **SSE50**: Shanghai Stock Exchange 50 Index (50 stocks)
-
-Each dataset is pre-processed and split into training, validation, and test sets located in the `data_dir` directory.
-
-## FinTSB Integration
-
-The framework integrates with the Financial Time Series Benchmark (FinTSB) through YAML configuration files located in the `FinTSB/configs/` directory. These files provide alternative configuration options for models like GAT, GCN, and diffusion models.
-
-```yaml
-# Example: config_gat.yaml
-model_config:
-  seq_len: 20
-  pred_len: 1
-  e_layers: 2
-  factor: 3
-  enc_in: 5
-  c_out: 1
-  d_model: 64
-  d_ff: 64
-  dropout: 0.1
-  base_model: LSTM
-
-task:
-  model:
-    class: QniverseModel
-    module_path: src/model_backbone.py
-    kwargs:
-      lr: 0.0001
-      n_epochs: 3
-      max_steps_per_epoch: 100
-      early_stop: 3
-      seed: 2025
-      logdir: output/gat
-      model_type: GAT
-```
-
-## Interpreting Backtesting Results
-
-The backtesting results provide a comprehensive comparison between the model-based trading strategy and a market benchmark (equal-weighted portfolio):
+## Repository layout
 
 ```
-── Back‑test ─────────────────────────────────────────
-top‑10 | hold 5‑d
-Sharpe       : 0.2468
-Sortino      : 0.3629
-Max DD       : -0.2725
-Ann. Return  : 0.0280
-Total Return : 0.0858
-
-Benchmark (Market Avg):
-Sharpe       : 0.4685
-Sortino      : 0.6832
-Max DD       : -0.2156
-Ann. Return  : 0.0599
-Total Return : 0.1892
-
-Information Ratio: -0.4147
-Trading days: 751
+├── qlib_data.py            direct reader for the Qlib bin format, downloader, synthetic market
+├── config.py               universe, benchmark, split dates, feature names, costs
+├── stock_data_handle.py    features, labels, masks, chronological split, torch Dataset
+├── train.py                train one model, evaluate rank IC, back-test, write report.json + plots
+├── baselines.py            random and 5-day-reversal portfolios through the same back-test
+├── summarize_results.py    table and figure from report.json files
+├── run_all.sh              reproduces every number in this README
+├── pm/                     prediction models: PM.py base class; LSTM/ALSTM, GRU, Transformer, LightGBM, XGBoost
+├── models/                 architectures; GAT, GCN, TCN, Mamba, diffusion are not wired in
+├── model_config/           one JSON config per model
+├── utils/                  losses and metrics, back-test, misc
+├── experimental/           GCN and diffusion drafts, not ported (see its README)
+├── reports/                report.json of each run below, baselines.txt
+├── figures/                test_nav.png
+└── tests/                  pytest suite (synthetic data only)
 ```
 
-Key points for interpretation:
-- **Sharpe Ratio**: Higher is better, indicates return per unit of risk
-- **Sortino Ratio**: Higher is better, focuses on downside risk
-- **Max Drawdown**: Smaller negative value is better, shows worst peak-to-trough decline
-- **Information Ratio**: Measures excess return vs. tracking error against benchmark
-- **Trading Days**: Number of days in the backtest period
+## Status and limitations
 
-A positive Information Ratio indicates the strategy outperforms the benchmark on a risk-adjusted basis.
+STATUS_SECTION
 
-## Acknowledgements
+## Credits and licence
 
-This project builds upon and extends the following frameworks:
-
-- [FinTSB](https://github.com/ZhangXFeng/FinTSB): A Time Series Benchmark for Financial Forecasting
-- [StockFormer](https://github.com/gyCSR/StockFormer): A Transformer-based framework for stock prediction
-
-We gratefully acknowledge the contributions of these projects to the financial machine learning community.
-
-## Requirements
-
-- Python 3.7+
-- PyTorch 1.7+
-- NumPy
-- Pandas
-- scikit-learn
-- XGBoost
-- LightGBM
-- Mamba-ssm (for Mamba models)
-
-## License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
+- Architectures and the ranking loss build on [FinTSB](https://github.com/ZhangXFeng/FinTSB) and
+  [StockFormer](https://github.com/gyCSR/StockFormer); the ALSTM attention follows
+  [Adv-ALSTM](https://github.com/fulifeng/Adv-ALSTM).
+- Data: the Qlib China A-share daily dataset from [Microsoft Qlib](https://github.com/microsoft/qlib),
+  via the [SunsetWolf/qlib_dataset](https://github.com/SunsetWolf/qlib_dataset) mirror. Not redistributed here.
+- Licence: [MIT](LICENSE), © Mingxian Gao.

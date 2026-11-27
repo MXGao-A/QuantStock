@@ -91,6 +91,7 @@ class Stock_Data:
     ----------
     data_all   float32 [T, N, F]  standardised features (NaN filled with 0 = training mean)
     label_all  float32 [1, T, N]  forward open-to-open return over `prediction_len` days (NaN if unknown)
+    member     bool    [T, N]     index member on day t (point in time)
     eligible   bool    [T, N]     index member on day t with valid features (decision-time info only)
     tradable   bool    [T, N]     can be traded at the open of t+1 (not suspended, not limit up/down)
     next_ret   float32 [T, N]     open_{t+2}/open_{t+1}-1, the return earned by holdings chosen on day t
@@ -168,6 +169,7 @@ class Stock_Data:
 
         self.data_all = X
         self.label_all = label.astype(np.float32)[None]
+        self.member = universe
         self.eligible = universe & feature_ok
         self.train_mask = self.eligible & np.isfinite(label)
         self.tradable = tradable

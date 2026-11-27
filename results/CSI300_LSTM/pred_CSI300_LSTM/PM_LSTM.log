@@ -1,6 +1,0 @@
-2026-11-27 04:38:03,419 - PM_LSTM - Initialised LSTM; logs in results/CSI300_LSTM/pred_CSI300_LSTM
-2026-11-27 04:38:05,559 - PM_LSTM - training LSTM: 10 epochs, 147 steps/epoch
-2026-11-27 04:38:28,414 - PM_LSTM - epoch 1 | train_loss 1.00221 | valid_loss 1.00245 | mirr_top1/train 0.01018 | rank_ic/train 0.07079 | mirr_top1/valid 0.01917 | rank_ic/valid 0.02509 | 23s
-2026-11-27 04:38:50,645 - PM_LSTM - epoch 2 | train_loss 1.00151 | valid_loss 1.00243 | mirr_top1/train 0.01455 | rank_ic/train 0.09281 | mirr_top1/valid 0.01159 | rank_ic/valid 0.07018 | 22s
-2026-11-27 04:39:07,439 - PM_LSTM - epoch 3 | train_loss 1.00136 | valid_loss 1.00227 | mirr_top1/train 0.01622 | rank_ic/train 0.10169 | mirr_top1/valid 0.01354 | rank_ic/valid 0.07970 | 17s
-2026-11-27 04:39:24,930 - PM_LSTM - epoch 4 | train_loss 1.00164 | valid_loss 1.00356 | mirr_top1/train 0.01525 | rank_ic/train 0.10865 | mirr_top1/valid 0.01328 | rank_ic/valid 0.06287 | 17s

@@ -217,7 +217,7 @@ class PM(ABC):
         s = self.data_all
         bt = topk_backtest(scores, s.next_ret[days], s.tradable[days], topk=topk, holding_period=holding_period,
                            open_cost=open_cost, close_cost=close_cost, bench_ret=s.bench_next_ret[days],
-                           dates=s.dates[days])
+                           dates=s.dates[days], members=s.member[days])
         tab = summary_table(bt)
         self.logger.info(f"back-test {flag}: top-{topk}, rebalance every {holding_period} days, "
                          f"costs {open_cost:.4f}/{close_cost:.4f}\n{tab.round(4).to_string()}\n"

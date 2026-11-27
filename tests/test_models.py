@@ -7,7 +7,7 @@ import pytest
 import train
 
 
-@pytest.mark.parametrize("cfg", ["lstm", "alstm", "transformer", "lgbm", "xgboost"])
+@pytest.mark.parametrize("cfg", ["lstm", "alstm", "gru", "transformer", "lgbm", "xgboost"])
 def test_train_and_backtest_on_synthetic(cfg, tmp_path):
     rep = train.main(["--config", f"model_config/{cfg}_config.json", "--data", "synthetic", "--epochs", "1",
                       "--topk", "5", "--hold", "5", "--out", str(tmp_path),

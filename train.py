@@ -26,6 +26,7 @@ PM_CLASSES = {
     "Transformer": ("pm.PM_transformer", "PM_Transformer"),
     "LSTM": ("pm.PM_lstm", "PM_LSTM"),
     "ALSTM": ("pm.PM_lstm", "PM_LSTM"),
+    "GRU": ("pm.PM_gru", "PM_GRU"),
     "LightGBM": ("pm.PM_lightgbm", "PM_LightGBM"),
     "XGBoost": ("pm.PM_xgboost", "PM_XGBoost"),
 }
@@ -118,6 +119,11 @@ def main(argv=None):
                      f" to {str(bt.index[-1])[:10]}")
             print(f"\ntop-{k} / hold {h}:\n{tab[['ann_return', 'ann_vol', 'sharpe', 'max_drawdown']].round(4)}")
     report["runtime_sec"] = round(time.time() - t0, 1)
+    try:
+        import resource
+        report["peak_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
+    except ImportError:  # not available on Windows
+        pass
     with open(os.path.join(run_dir, "report.json"), "w") as f:
         json.dump(report, f, indent=2, default=float)
     print(f"\nwrote {run_dir}/report.json ({report['runtime_sec']}s)")
