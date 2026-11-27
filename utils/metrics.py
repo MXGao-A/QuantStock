@@ -1,113 +1,109 @@
-import numpy as np
+"""Losses and cross-sectional metrics. All take ``[days, stocks]`` tensors and an optional bool mask
+of the same shape marking the entries that exist (index member, valid features, known label)."""
+from __future__ import annotations
 
+from typing import List
+
+import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from typing import List
+
+def _ones_like_mask(x: Tensor, mask: Tensor | None) -> Tensor:
+    return torch.ones_like(x, dtype=torch.bool) if mask is None else mask.bool()
 
 
-def RSE(pred, true):
-    return np.sqrt(np.sum((true-pred)**2)) / np.sqrt(np.sum((true-true.mean())**2))
+def masked_mse(pred: Tensor, gt: Tensor, mask: Tensor | None = None) -> Tensor:
+    m = _ones_like_mask(pred, mask).float()
+    return ((pred - gt) ** 2 * m).sum() / m.sum().clamp(min=1.0)
 
-def CORR(pred, true):
-    u = ((true-true.mean(0))*(pred-pred.mean(0))).sum(0) 
-    d = np.sqrt(((true-true.mean(0))**2*(pred-pred.mean(0))**2).sum(0))
-    return (u/d).mean(-1)
 
-def MAE(pred, true):
-    return np.mean(np.abs(pred-true))
+def cs_zscore(y: Tensor, mask: Tensor | None = None) -> Tensor:
+    """Standardise each day's cross-section of labels over the valid entries (0 elsewhere)."""
+    m = _ones_like_mask(y, mask).float()
+    n = m.sum(dim=1, keepdim=True).clamp(min=1.0)
+    mu = (y * m).sum(dim=1, keepdim=True) / n
+    sd = (((y - mu) ** 2 * m).sum(dim=1, keepdim=True) / n).sqrt()
+    return (y - mu) / (sd + 1e-8) * m
 
-def MSE(pred, true):
-    return np.mean((pred-true)**2)
-
-def RMSE(pred, true):
-    return np.sqrt(MSE(pred, true))
-
-def MAPE(pred, true):
-    return np.mean(np.abs((pred - true) / true))
-
-def MSPE(pred, true):
-    return np.mean(np.square((pred - true) / true))
-
-def metric(pred, true):
-    mae = MAE(pred, true)
-    mse = MSE(pred, true)
-    rmse = RMSE(pred, true)
-    mape = MAPE(pred, true)
-    mspe = MSPE(pred, true)
-    
-    return mae,mse,rmse,mape,mspe
-
-def _loss_reduce(loss: Tensor, reduction: str):
-    if reduction == 'mean':
-        return torch.mean(loss)
-    elif reduction == 'sum':
-        return torch.sum(loss)
-    elif reduction == 'none':
-        return loss
-    else:
-        raise NotImplementedError(reduction)
-
-def ranking_loss(pred: Tensor, gt: Tensor, reduction: str = 'mean', weight: Tensor = None):
-    # assert (batch, num_nodes)
-    loss_mat = ranking_loss_matrix(pred, gt)
-    loss_mat = F.relu(-loss_mat)
-    loss_mat = torch.mean(loss_mat, dim=2)
-
-    if weight is not None:
-        loss_mat = loss_mat * weight
-
-    return _loss_reduce(loss_mat, reduction)
 
 def ranking_loss_matrix(pred: Tensor, gt: Tensor) -> Tensor:
-    num_nodes = pred.shape[1]
-    pred_matrix = pred.reshape(-1, num_nodes, 1)
-    gt_matrix = gt.reshape(-1, num_nodes, 1)
-    one_vector = torch.ones(num_nodes, 1, device=pred.device, dtype=pred.dtype)
-    one_row_vector = one_vector.transpose(0, 1)
-    # Mat_\bar{r_i} - Mat_\bar{r_j} (broadcasting in batch dim)
-    pred_diff_matrix = torch.matmul(pred_matrix, one_row_vector) \
-                       - torch.matmul(one_vector, pred_matrix.transpose(1, 2)).detach()
-    # Mat_{r_i} - Mat_{r_j} (broadcasting in batch dim)
-    gt_diff_matrix = torch.matmul(gt_matrix, one_row_vector) \
-                     - torch.matmul(one_vector, gt_matrix.transpose(1, 2))
-    loss_mat = torch.mul(pred_diff_matrix, gt_diff_matrix)
-    return loss_mat
+    """(pred_i - pred_j) * (gt_i - gt_j) for every pair within a day; shape [days, N, N].
 
-def mirr_top_k(prediction: Tensor, gt: Tensor, k: int) -> float:
-    pred_topk_index = torch.topk(prediction, k, dim=1)[1]
-    mirr = torch.mean(gt[torch.arange(prediction.shape[0]).unsqueeze(1), pred_topk_index]).item()
-    return mirr
+    The second pred term is detached, as in the original StockFormer/FinTSB implementation."""
+    p = pred.unsqueeze(-1)
+    g = gt.unsqueeze(-1)
+    pred_diff = p - p.transpose(1, 2).detach()
+    gt_diff = g - g.transpose(1, 2)
+    return pred_diff * gt_diff
 
 
-def mirr_top1(prediction: Tensor, gt: Tensor) -> float:
-    pred_top1_index = torch.argmax(prediction, dim=1)
-    mirr = torch.mean(gt[torch.arange(prediction.shape[0]), pred_top1_index]).item()
-    return mirr
+def ranking_loss(pred: Tensor, gt: Tensor, mask: Tensor | None = None, reduction: str = "mean") -> Tensor:
+    """Pairwise hinge ranking loss mean_{i,j} relu(-(p_i - p_j)(y_i - y_j)) over valid pairs."""
+    m = _ones_like_mask(pred, mask).float()
+    pair = m.unsqueeze(-1) * m.unsqueeze(-2)
+    loss = F.relu(-ranking_loss_matrix(pred, gt)) * pair
+    if reduction == "none":
+        return loss.sum(dim=(1, 2)) / pair.sum(dim=(1, 2)).clamp(min=1.0)
+    if reduction == "sum":
+        return loss.sum()
+    return loss.sum() / pair.sum().clamp(min=1.0)
 
-def mae(pred, true):
-    return torch.mean(torch.abs(pred-true)).item()
 
-def mse(pred, true):
-    return torch.mean((pred-true)**2).item()
+def _ranks(x: np.ndarray) -> np.ndarray:
+    """Average ranks (ties share the mean rank), 0-based."""
+    order = np.argsort(x, kind="mergesort")
+    r = np.empty(len(x), dtype=np.float64)
+    r[order] = np.arange(len(x))
+    # average ties
+    vals, inv, counts = np.unique(x, return_inverse=True, return_counts=True)
+    if len(vals) < len(x):
+        sums = np.zeros(len(vals))
+        np.add.at(sums, inv, r)
+        r = (sums / counts)[inv]
+    return r
 
-def rank_ic(prediction: Tensor, gt: Tensor) -> List[float]:
-    rank_gt = torch.argsort(gt, dim=1, descending=True).float()
-    rank_pred = torch.argsort(prediction, dim=1, descending=True).float()
-    return _compute_rank_ic(rank_pred, rank_gt)
 
-def correlation(a: Tensor, b: Tensor) -> float:
-    return covariance(a, b) / (a.std(unbiased=False).item() * b.std(unbiased=False).item())
+def rank_ic(prediction: Tensor, gt: Tensor, mask: Tensor | None = None) -> List[float]:
+    """Spearman rank correlation between prediction and realised return, one value per day."""
+    p = prediction.detach().cpu().numpy()
+    g = gt.detach().cpu().numpy()
+    m = np.ones_like(p, bool) if mask is None else mask.detach().cpu().numpy().astype(bool)
+    out = []
+    for i in range(p.shape[0]):
+        if m[i].sum() < 3:
+            continue
+        rp, rg = _ranks(p[i][m[i]]), _ranks(g[i][m[i]])
+        if rp.std() == 0 or rg.std() == 0:
+            out.append(0.0)
+            continue
+        out.append(float(np.corrcoef(rp, rg)[0, 1]))
+    return out
 
-def covariance(a: Tensor, b: Tensor) -> float:
-    ab = torch.mul(a, b)
-    return ab.mean().item() - a.mean().item() * b.mean().item()
 
-def _compute_rank_ic(pred: Tensor, gt: Tensor):
+def mirr_top_k(prediction: Tensor, gt: Tensor, k: int, mask: Tensor | None = None) -> float:
+    """Mean realised return of the k highest-scored valid stocks per day, averaged over days."""
+    m = _ones_like_mask(prediction, mask)
+    p = prediction.masked_fill(~m, -float("inf"))
+    vals = []
+    for i in range(p.shape[0]):
+        n = int(m[i].sum())
+        if n == 0:
+            continue
+        idx = torch.topk(p[i], min(k, n)).indices
+        vals.append(gt[i, idx].mean().item())
+    return float(np.mean(vals)) if vals else float("nan")
 
-    rank_ic_list = []
-    for i in range(pred.shape[0]):
-        rank_ic = correlation(pred[i], gt[i])
-        rank_ic_list.append(rank_ic)
-    return rank_ic_list
+
+def mirr_top1(prediction: Tensor, gt: Tensor, mask: Tensor | None = None) -> float:
+    return mirr_top_k(prediction, gt, 1, mask)
+
+
+def mae(pred, true, mask=None):
+    m = _ones_like_mask(pred, mask)
+    return torch.mean(torch.abs(pred - true)[m]).item()
+
+
+def mse(pred, true, mask=None):
+    return masked_mse(pred, true, mask).item()

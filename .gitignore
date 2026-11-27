@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.DS_Store
+.vscode/
+.idea/
+*.egg-info/
+
+# training artefacts
+checkpoints/
+results/*/checkpoints/
+*.pth
+log/
+
+# data (download with: python qlib_data.py --download)
+data_dir/
+*.zip

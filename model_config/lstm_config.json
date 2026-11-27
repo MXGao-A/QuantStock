@@ -1,43 +1,23 @@
 {
     "model": "LSTM",
-
-    "project_name": "DOW30",
-    "root_path": "data_dir",
-    "data_dict": {
-        "DOW30": {
-            "dataset_name": "DOW",
-            "full_stock_path": "DOW30"
-        },
-        "SSE30": {
-            "dataset_name": "SSE",
-            "full_stock_path": "SSE50"
-        },
-        "NASDAQ100": {
-            "dataset_name": "NAS",
-            "full_stock_path": "NASQ100"
-        }
-    },
-    "seq_len": 60,
-    "prediction_len": 1,
+    "project_name": "CSI300",
+    "prediction_len": 5,
     "rank_alpha": 1,
-
-    "batch_size": 32,
-    "num_workers": 1,
+    "batch_size": 8,
+    "num_workers": 0,
+    "use_gpu": false,
+    "seq_len": 20,
     "learning_rate": 0.001,
-    "train_epochs": 50,
-    "use_multi_gpu": false,
-    "use_gpu": true,
-    "early_stopping": 10,
-
+    "train_epochs": 10,
+    "train_stride": 1,
+    "early_stopping": 3,
     "model_config": {
-        "input_size": 5,
-        "hidden_size": 128,
-        "num_layers": 2,
-        "dropout": 0.05,
-        "bidirectional": true,
-        "attention": true,
+        "hidden_size": 32,
+        "num_layers": 1,
+        "dropout": 0.0,
+        "attention": false,
         "noise_level": 0.0,
-        "d_ff": 256,
+        "d_ff": 64,
         "c_out": 1
     }
 }

@@ -35,7 +35,7 @@ class LSTM(nn.Module):
             hidden_size=self.hidden_size,
             num_layers=self.num_layers,
             batch_first=True,
-            dropout=self.dropout,
+            dropout=self.dropout if self.num_layers > 1 else 0.0,  # torch ignores it for 1 layer
         )
 
         if self.use_attn:

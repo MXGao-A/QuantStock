@@ -1,40 +1,22 @@
 {
     "model": "Transformer",
-    
-    "project_name": "DOW30",
-    "root_path": "data_dir",
-    "data_dict": {
-        "DOW30": {
-            "dataset_name": "DOW",
-            "full_stock_path": "DOW30"
-        },
-        "SSE30": {
-            "dataset_name": "SSE",
-            "full_stock_path": "SSE50"
-        },
-        "NASDAQ100": {
-            "dataset_name": "NAS",
-            "full_stock_path": "NASQ100"
-        }
-    },
-    "seq_len": 60,
+    "project_name": "CSI300",
     "prediction_len": 5,
     "rank_alpha": 1,
-    "batch_size": 32,
-    "num_workers": 1,
-    "learning_rate": 3e-4,
-    "train_epochs": 50,
-    "use_multi_gpu": false,
-    "use_gpu": true,
-    "enc_in": 13,
-    "dec_in": 13,
+    "batch_size": 8,
+    "num_workers": 0,
+    "use_gpu": false,
+    "seq_len": 20,
+    "learning_rate": 0.0003,
+    "train_epochs": 10,
+    "train_stride": 1,
+    "early_stopping": 3,
     "c_out": 1,
-    "d_model": 256,
+    "d_model": 64,
     "n_heads": 4,
-    "e_layers": 2,
+    "e_layers": 1,
     "d_layers": 1,
-    "d_ff": 512,
-    "dropout": 0.3,
+    "d_ff": 128,
+    "dropout": 0.1,
     "activation": "gelu"
 }
-

@@ -1,6 +1,5 @@
 import numpy as np
 import torch
-import shortuuid
 from types import SimpleNamespace
 
 
@@ -63,7 +62,7 @@ class EarlyStopping:
         self.counter = 0
         self.best_score = None
         self.early_stop = False
-        self.val_loss_min = np.Inf
+        self.val_loss_min = np.inf
         self.delta = delta
 
     def __call__(self, val_loss, model, path):
@@ -108,14 +107,13 @@ def generate_id():
     """Identical to wandb.util.generate_id()
     A drop-in replacement for environments where wandb is unavailable
     """
+    import shortuuid  # optional dependency, only needed here
     run_gen = shortuuid.ShortUUID(alphabet=list("0123456789abcdefghijklmnopqrstuvwxyz"))
     return run_gen.random(8)
 
 
 
 def dict_to_namespace(d):
-    """Recursively convert a dictionary to a SimpleNamespace"""
-    for key, value in d.items():
-        if isinstance(value, dict):
-            pass
+    """Convert the top level of a config dict to a SimpleNamespace (nested dicts stay dicts,
+    which is what the model classes expect for ``model_config``)."""
     return SimpleNamespace(**d)

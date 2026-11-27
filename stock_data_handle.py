@@ -1,234 +1,228 @@
-import os
+"""Panel construction: features, labels, point-in-time masks and the chronological split.
+
+Timing convention (one row per trading day t):
+
+* features on day t use prices up to the close of day t;
+* the model's score for day t is traded at the **open of day t+1**;
+* the training label is the open-to-open return over the holding horizon,
+  ``label_t = open_{t+1+h} / open_{t+1} - 1`` with ``h = prediction_len``;
+* the back-test earns ``next_ret_t = open_{t+2} / open_{t+1} - 1`` on the day after the decision.
+
+The original version of this file computed the label from the same close the features ended on,
+fitted the StandardScaler on train+valid+test together and required a fixed, survivorship-biased
+ticker list; see the "Bugs fixed" section of the README.
+"""
+from __future__ import annotations
+
 import numpy as np
 import pandas as pd
-import datetime
-import torch
+from numpy.lib.stride_tricks import sliding_window_view
 from torch.utils.data import Dataset
-from sklearn.preprocessing import StandardScaler
-import config  # This module should define: TECHICAL_INDICATORS, TEMPORAL_FEATURE, use_ticker_dict, date_dict, INF
 
-# -----------------------------------------------------------------
-# Stock_Data class definition (unchanged as provided)
-# -----------------------------------------------------------------
-class Stock_Data():
-    def __init__(self, dataset_name, full_stock_path, window_size, root_path="data_dir",
-                 attr=config.TECHICAL_INDICATORS, temporal_feature=config.TEMPORAL_FEATURE, prediction_len=1, scale=True):
-        # size: [seq_len, label_len, pred_len] (only seq_len is used)
-        self.attr = attr
-        self.root_path = root_path
-        self.full_stock = full_stock_path  
-        self.ticker_list = config.use_ticker_dict[dataset_name]
-        self.border_dates = config.date_dict[dataset_name]
-        self.temporal_feature = temporal_feature
-        self.prediction_len = prediction_len
-        self.seq_len = window_size
-        self.type_map = {'train': 0, 'valid': 1, 'test': 2}
+import config
+from qlib_data import Panel
+
+
+# ----------------------------------------------------------------------------- features
+def _rolling_mad(x: pd.DataFrame, window: int) -> pd.DataFrame:
+    """Rolling mean absolute deviation around the window mean (as in the CCI definition)."""
+    a = x.to_numpy(dtype=np.float64)
+    out = np.full_like(a, np.nan)
+    if len(a) >= window:
+        for j in range(0, a.shape[1], 64):                    # column chunks keep memory small
+            w = sliding_window_view(a[:, j:j + 64], window, axis=0)   # [T-window+1, n, window]
+            m = w.mean(axis=-1, keepdims=True)
+            out[window - 1:, j:j + 64] = np.abs(w - m).mean(axis=-1)
+    return pd.DataFrame(out, index=x.index, columns=x.columns)
+
+
+def compute_features(panel: Panel) -> dict:
+    """Scale-free daily features (dict name -> DataFrame [dates x stocks]); only past data is used."""
+    f = panel.fields
+    o, h, l, c, v = (f[k].astype(np.float64) for k in ("open", "high", "low", "close", "volume"))
+    # forward-fill through short suspensions so that rolling windows stay defined
+    cf, hf, lf = (x.ffill(limit=20) for x in (c, h, l))
+    feats = {
+        "ret_1d": cf / cf.shift(1) - 1,
+        "open_close": o / c - 1,
+        "high_close": h / c - 1,
+        "low_close": l / c - 1,
+        "log_vol_ratio": np.log(v / v.rolling(20, min_periods=10).mean()),
+    }
+    ema12 = cf.ewm(span=12, adjust=False).mean()
+    ema26 = cf.ewm(span=26, adjust=False).mean()
+    feats["macd"] = (ema12 - ema26) / cf
+    sma20, sd20 = cf.rolling(20).mean(), cf.rolling(20).std()
+    feats["boll_ub"] = (sma20 + 2 * sd20) / cf - 1
+    feats["boll_lb"] = (sma20 - 2 * sd20) / cf - 1
+    d = cf.diff()
+    up = d.clip(lower=0).ewm(alpha=1 / 30, adjust=False).mean()
+    dn = (-d).clip(lower=0).ewm(alpha=1 / 30, adjust=False).mean()
+    feats["rsi_30"] = up / (up + dn) - 0.5
+    tp = (hf + lf + cf) / 3
+    feats["cci_30"] = (tp - tp.rolling(30).mean()) / (0.015 * _rolling_mad(tp, 30)) / 100
+    up_move, dn_move = hf.diff(), -lf.diff()
+    pdm = up_move.where((up_move > dn_move) & (up_move > 0), 0.0)
+    ndm = dn_move.where((dn_move > up_move) & (dn_move > 0), 0.0)
+    prev_c = cf.shift(1)
+    tr = np.fmax(np.fmax(hf - lf, (hf - prev_c).abs()), (lf - prev_c).abs())
+    atr = tr.ewm(alpha=1 / 30, adjust=False).mean()
+    pdi = pdm.ewm(alpha=1 / 30, adjust=False).mean() / atr
+    ndi = ndm.ewm(alpha=1 / 30, adjust=False).mean() / atr
+    feats["dx_30"] = (pdi - ndi).abs() / (pdi + ndi)
+    feats["close_30_sma"] = cf.rolling(30).mean() / cf - 1
+    feats["close_60_sma"] = cf.rolling(60).mean() / cf - 1
+    return {k: x.replace([np.inf, -np.inf], np.nan) for k, x in feats.items()}
+
+
+def split_by_fraction(dates: pd.DatetimeIndex, fractions=(0.6, 0.2, 0.2), skip: int = 60) -> dict:
+    """Chronological train/valid/test date ranges for a panel without fixed calendar dates."""
+    d = dates[skip:]
+    n = len(d)
+    a, b = int(n * fractions[0]), int(n * (fractions[0] + fractions[1]))
+    return {"train": (d[0], d[a - 1]), "valid": (d[a], d[b - 1]), "test": (d[b], d[-1])}
+
+
+# ----------------------------------------------------------------------------- panel container
+class Stock_Data:
+    """All arrays the models need, aligned on (day, stock).
+
+    Attributes
+    ----------
+    data_all   float32 [T, N, F]  standardised features (NaN filled with 0 = training mean)
+    label_all  float32 [1, T, N]  forward open-to-open return over `prediction_len` days (NaN if unknown)
+    eligible   bool    [T, N]     index member on day t with valid features (decision-time info only)
+    tradable   bool    [T, N]     can be traded at the open of t+1 (not suspended, not limit up/down)
+    next_ret   float32 [T, N]     open_{t+2}/open_{t+1}-1, the return earned by holdings chosen on day t
+    bench_next_ret     [T]        same for the benchmark index
+    """
+
+    type_map = {"train": 0, "valid": 1, "test": 2}
+
+    def __init__(self, panel: Panel, window_size: int, prediction_len: int = 1, splits: dict | None = None,
+                 scale: bool = True, attr=None, temporal_feature=None):
+        self.seq_len = int(window_size)
+        self.prediction_len = int(prediction_len)
+        self.attr = list(attr or config.TECHNICAL_INDICATORS)
+        self.temporal_feature = list(temporal_feature or config.TEMPORAL_FEATURE)
+        self.feature_names = self.temporal_feature + self.attr
+        self.splits = splits or config.SPLITS
         self.scale = scale
-        self.__read_data__()
-        
-    def __read_data__(self):
-        stock_num = len(self.ticker_list)
-        scaler = StandardScaler()
-      
-        
-        # Read data for all types (train, valid, test) into a single DataFrame.
-        df = pd.DataFrame([], columns=['date', 'close', 'high', 'low', 'open', 'volume', 'tic', 'price', 'day',
-                                         'macd', 'boll_ub', 'boll_lb', 'rsi_30', 'cci_30', 'dx_30', 'close_30_sma', 'close_60_sma'])
-        for type_ in ["train", "valid", "test"]:
-            temp_loc = os.path.join(self.root_path, self.full_stock, type_ + ".csv")
-            temp_df = pd.read_csv(temp_loc, usecols=['date','close','high','low','open','volume','tic','price','day',
-                                              'macd','boll_ub','boll_lb','rsi_30','cci_30','dx_30','close_30_sma','close_60_sma'])
-            temp_df['date'] = pd.to_datetime(temp_df['date'])
-            df = pd.concat((df, temp_df))
-        
-        if df.empty:
-            raise ValueError("No data was loaded. Check if the CSV files exist and contain the required columns.")
-            
-        
-        # Calculate short-term labels grouped by each stock using close price percentage change.
-        try:
-            df['label_short_term'] = df.groupby('tic')['price'].transform(
-                lambda x: x.pct_change(periods=self.prediction_len).shift(-self.prediction_len)
-            )
-            df = df.dropna(subset=['label_short_term']).reset_index(drop=True)
-            df = df.sort_values(by=['date', 'tic']).reset_index(drop=True)
-        except Exception as e:
-            print(f"Error calculating labels: {str(e)}")
-            raise
+        self._build(panel)
 
-        # Use factorized dates for the index (each unique date gets a unique index)
-        df.index = df.date.factorize()[0]
-        
-        cov_list = []
-        return_list = []
+    # -- construction ---------------------------------------------------------------------
+    def _build(self, panel: Panel) -> None:
+        dates = panel.dates
+        T = len(dates)
+        f = panel.fields
+        feats = compute_features(panel)
+        X = np.stack([feats[k].to_numpy(np.float32) for k in self.feature_names], axis=-1)   # [T,N,F]
+        o = f["open"].to_numpy(np.float64)
+        c = f["close"].to_numpy(np.float64)
+        v = f["volume"].to_numpy(np.float64)
+        traded = np.isfinite(c) & np.isfinite(o) & (v > 0)
+        feature_ok = np.isfinite(X).all(axis=-1) & traded
+        universe = panel.universe.to_numpy(bool)
 
-        print("Generate covariate matrix...")
-        lookback = 252  # One year lookback period
-        unique_date_count = len(df.index.unique())
-        for i in range(lookback, unique_date_count):
-            data_lookback = df.loc[i-lookback:i, :]
-            price_lookback = data_lookback.pivot_table(index='date', columns='tic', values='price')
-            return_lookback = price_lookback.pct_change().dropna()
-            return_list.append(return_lookback)
-    
-            covs = return_lookback.cov().values 
-            cov_list.append(covs)
+        h = self.prediction_len
+        label = np.full(o.shape, np.nan)
+        if T > h + 1:
+            label[: T - h - 1] = o[h + 1:] / o[1: T - h] - 1          # open_{t+1+h} / open_{t+1} - 1
+        o_ff = pd.DataFrame(o).ffill().to_numpy()
+        c_ff = pd.DataFrame(c).ffill().to_numpy()
+        next_ret = np.full(o.shape, np.nan)
+        next_ret[: T - 2] = o_ff[2:] / o_ff[1:-1] - 1                    # open_{t+2} / open_{t+1} - 1
+        next_ret = np.where(np.isfinite(next_ret), next_ret, 0.0)       # suspended / not yet listed: flat
+        tradable = np.zeros(o.shape, bool)
+        gap = o[1:] / c_ff[:-1] - 1
+        with np.errstate(invalid="ignore"):
+            tradable[:-1] = traded[1:] & (np.abs(gap) < config.LIMIT_MOVE)
+        bo = panel.benchmark["open"].ffill().to_numpy(np.float64)
+        bench = np.full(T, np.nan)
+        bench[: T - 2] = bo[2:] / bo[1:-1] - 1
 
-        df_cov = pd.DataFrame({
-            'date': df.date.unique()[lookback:],
-            'cov_list': cov_list,
-            'return_list': return_list
-        })
-        df = df.merge(df_cov, on='date')
-        df = df.sort_values(['date','tic']).reset_index(drop=True)
-        # Use factorized dates for the index (each unique date gets a unique index)
-        df.index = df.date.factorize()[0]
-        
-        # Generate date strings for dataset splitting.
-        df['date_str'] = df['date'].apply(lambda x: datetime.datetime.strftime(x, '%Y%m%d'))
-        
-        # Get border dates for splitting using self.border_dates.
-        dates = df['date_str'].unique().tolist()
-        boarder1_ = dates.index(self.border_dates[0])
-        boarder1  = dates.index(self.border_dates[1])
-        boarder2_ = dates.index(self.border_dates[2])
-        boarder2  = dates.index(self.border_dates[3])
-        boarder3_ = dates.index(self.border_dates[4])
-       
-        self.boarder_start = [max(boarder1_,self.seq_len), boarder2_, boarder3_]
-        self.boarder_end = [boarder1, boarder2, len(dates)-1]
+        # chronological split -> lists of day indices
+        self.boarder = {}
+        for flag in ("train", "valid", "test"):
+            s, e = (pd.Timestamp(x) for x in self.splits[flag])
+            idx = np.where((dates >= s) & (dates <= e))[0]
+            idx = idx[idx >= self.seq_len - 1]
+            if flag in ("train", "valid") and len(idx):
+                last = idx.max()
+                idx = idx[idx + h + 1 <= last]        # purge: label must end inside the period
+            else:
+                idx = idx[idx <= T - 3]               # need open_{t+2} for the back-test
+            self.boarder[flag] = idx
+        train_rows = np.zeros(T, bool)
+        train_rows[self.boarder["train"]] = True
 
- 
-        
-        df_data = df[self.attr]
-        df_data = df_data.replace([np.inf], config.INF)
-        df_data = df_data.replace([-np.inf], config.INF * (-1))
+        # standardise with training-period statistics only
         if self.scale:
-            data = scaler.fit_transform(df_data.values)
-        else:
-            data = df_data.values
-        
-        df[self.attr]=data
-        
-        # Additionally, split the DataFrame for backtesting analysis.
-        self.df=df
-        self.train_df = df[df['date_str'].isin(dates[self.boarder_start[0]:self.boarder_end[0]+1])].reset_index(drop=True)
-        self.valid_df = df[df['date_str'].isin(dates[self.boarder_start[1]:self.boarder_end[1]+1])].reset_index(drop=True)
-        self.test_df  = df[df['date_str'].isin(dates[self.boarder_start[2]:self.boarder_end[2]+1])].reset_index(drop=True)
+            fit = (universe & feature_ok) & train_rows[:, None]
+            Xt = X[fit]
+            self.feature_mean = np.nanmean(Xt, axis=0)
+            self.feature_std = np.nanstd(Xt, axis=0) + 1e-8
+            X = (X - self.feature_mean) / self.feature_std
+            X = np.clip(X, -config.FEATURE_CLIP, config.FEATURE_CLIP)
+        X = np.where(np.isfinite(X), X, 0.0).astype(np.float32)
 
-        cov_list = np.array(df['cov_list'].values.tolist())
-        feature_list = np.array(df[self.temporal_feature].values.tolist())
-        close_list = np.array(df['price'].values.tolist())
-
-        # Reshape the covariate data.
-        data_cov = cov_list.reshape(-1, stock_num, cov_list.shape[1], cov_list.shape[2])
-        data_technical = data.reshape(-1, stock_num, len(self.attr))
-        data_feature = feature_list.reshape(-1, stock_num, len(self.temporal_feature))
-        data_close = close_list.reshape(-1, stock_num)
-
-        label_short_term = np.array(df['label_short_term'].values.tolist()).reshape(-1, stock_num)
-        
-        # Combine features: use the first slice from covariate data, then technical and temporal features.
-        self.data_all = np.concatenate((data_cov[:, 0, :, :], data_technical, data_feature), axis=-1)
-        # Create labels with an extra axis, shape becomes (1, days, stocks)
-        self.label_all = np.expand_dims(label_short_term, axis=0)
+        self.data_all = X
+        self.label_all = label.astype(np.float32)[None]
+        self.eligible = universe & feature_ok
+        self.train_mask = self.eligible & np.isfinite(label)
+        self.tradable = tradable
+        self.next_ret = next_ret.astype(np.float32)
+        self.bench_next_ret = bench.astype(np.float32)
         self.dates = np.array(dates)
-        self.data_close = data_close
+        self.codes = list(panel.codes)
+        self.n_features = X.shape[-1]
+        print(f"panel: {T} days x {len(self.codes)} stocks x {self.n_features} features; "
+              f"split days train/valid/test = {[len(self.boarder[k]) for k in ('train', 'valid', 'test')]}")
 
-        print("data shape: ", self.data_all.shape)
-        print("label shape: ", self.label_all.shape)
-        print("Price shape: ", self.data_close.shape)
+    @classmethod
+    def from_qlib(cls, window_size: int, prediction_len: int = 1, root=None, market=None, benchmark=None,
+                  splits=None, max_stocks=None, **kw) -> "Stock_Data":
+        import qlib_data
+        splits = splits or config.SPLITS
+        panel = qlib_data.load_panel(root or qlib_data.DEFAULT_DIR, market=market or config.MARKET,
+                                     benchmark=benchmark or config.BENCHMARK, start=config.LOAD_START,
+                                     end=splits["test"][1], members_from=splits["train"][0],
+                                     max_stocks=max_stocks)
+        return cls(panel, window_size, prediction_len, splits=splits, **kw)
 
-# -----------------------------------------------------------------
-# DatasetStock_PRED class definition (unchanged except for extra output of price)
-# -----------------------------------------------------------------
+    @classmethod
+    def from_synthetic(cls, window_size: int, prediction_len: int = 1, n_days=700, n_stocks=40, seed=0, **kw):
+        import qlib_data
+        panel = qlib_data.synthetic_panel(n_days=n_days, n_stocks=n_stocks, seed=seed)
+        return cls(panel, window_size, prediction_len, splits=split_by_fraction(panel.dates), **kw)
+
+
+# ----------------------------------------------------------------------------- torch dataset
 class DatasetStock_PRED(Dataset):
-    def __init__(self, stock: Stock_Data, flag='train', feature=config.TEMPORAL_FEATURE,techical=config.TECHICAL_INDICATORS):
+    """One item = one trading day: all stocks' feature windows ending that day.
+
+    Returns ``(seq_x [N, L, F], seq_x_dec [N, 1, F], label [N], mask [N])``. ``mask`` marks the stocks
+    that are index members with valid features and a known label on that day; losses and metrics
+    must only use those entries.
+    """
+
+    def __init__(self, stock: Stock_Data, flag: str = "train", stride: int = 1):
         super().__init__()
-        assert flag in ['train', 'valid', 'test']
-        pos = stock.type_map[flag]
-        self.start_pos = stock.boarder_start[pos]
-        self.end_pos = stock.boarder_end[pos] + 1
-        # The length of the temporal features (last portion of the feature dimension)
-        self.feature_len = len(feature)+len(techical)
-        self.feature_day_len = stock.seq_len
-        self.data = stock.data_all
-        self.label = stock.label_all
-        self.price = stock.data_close  # Current prices per day
-        self.dates = stock.dates[self.start_pos: self.end_pos]
-
-    def __getitem__(self, index):
-        position = self.start_pos + index
-        window_start = position - (self.feature_day_len - 1)
-        window_end = position + 1
-
-        # Get window data: shape [seq_len, stocks, total_feature_dim]
-        seq_x = self.data[window_start: window_end]
-        # Transpose to shape [stocks, seq_len, total_feature_dim]
-        seq_x = seq_x.transpose(1, 0, 2)
-        # Only keep the last self.feature_len columns from the feature dimension (temporal features)
-        seq_x = seq_x[:, :, -self.feature_len:]
-        # Ensure the array is contiguous and writable.
-        seq_x = np.ascontiguousarray(seq_x)
-        seq_x = np.copy(seq_x)
-
-        # Decoder input: last time step (for consistency), shape [stocks, 1, feature_len]
-        seq_x_dec = seq_x[:, -1:, :]
-        seq_x_dec = np.ascontiguousarray(seq_x_dec)
-        seq_x_dec = np.copy(seq_x_dec)
-
-        # Label: current day's label, shape [stocks]
-        seq_y = self.label[0][position]
-        seq_y = np.ascontiguousarray(seq_y)
-        seq_y = np.copy(seq_y)
-
-        # Price for the current day: shape [stocks]
-        seq_price = self.price[position]
-        seq_price = np.ascontiguousarray(seq_price)
-        seq_price = np.copy(seq_price)
-
-        return seq_x, seq_x_dec, seq_y, seq_price
+        assert flag in ("train", "valid", "test")
+        self.stock = stock
+        self.days = stock.boarder[flag][::stride]
+        self.L = stock.seq_len
+        self.dates = stock.dates[self.days]
 
     def __len__(self):
-        return self.end_pos - self.start_pos
+        return len(self.days)
 
-
-
-# -----------------------------------------------------------------
-# Testing functions for DatasetStock_PRED
-# -----------------------------------------------------------------
-def test_stock_data():
-    # Test parameters
-    root_path = 'data_dir'        # Ensure this path exists and contains your CSV files in the proper subfolder
-    dataset_name = 'DOW'          # Key used in use_ticker_dict (must be defined in config)
-    dataset_dir = 'DOW30'         # Subfolder containing train.csv, valid.csv, test.csv
-    seq_len = 10                  # Example sequence length
-
-    # Create a Stock_Data instance
-    stock_data = Stock_Data(
-        dataset_name=dataset_name,
-        full_stock_path=dataset_dir,
-        window_size=seq_len,
-        root_path=root_path,
-        prediction_len=5
-    )
-    return stock_data
-
-def test_dataset_pred():
-    # Create stock_data from test function.
-    stock_data = test_stock_data()
-    # Create a DatasetStock_PRED instance for training data (adjust type as needed)
-    train_dataset = DatasetStock_PRED(stock_data, flag='test', feature=config.TEMPORAL_FEATURE)
-    print("Train dataset length:", len(train_dataset))
-    
-    # Get the first sample and print output shapes
-    sample = train_dataset[0]
-    seq_x, seq_x_dec, seq_y, seq_price = sample
-    print("seq_x shape:", seq_x.shape)          # Expected: [stocks, seq_len, feature_dim]
-    print("seq_x_dec shape:", seq_x_dec.shape)    # Expected: [stocks, 1, feature_dim]
-    print("seq_y shape:", seq_y.shape)            # Expected: [stocks]
-    print("seq_price shape:", seq_price.shape)    # Expected: [stocks]
-
-if __name__ == "__main__":
-    test_dataset_pred()
-    print("DatasetStock_PRED test completed successfully.")
+    def __getitem__(self, index):
+        t = int(self.days[index])
+        s = self.stock
+        seq_x = np.ascontiguousarray(s.data_all[t - self.L + 1: t + 1].transpose(1, 0, 2))
+        seq_x_dec = np.ascontiguousarray(seq_x[:, -1:, :])
+        y = s.label_all[0, t]
+        mask = s.train_mask[t]
+        y = np.where(mask, y, 0.0).astype(np.float32)
+        return seq_x, seq_x_dec, y, mask.copy()

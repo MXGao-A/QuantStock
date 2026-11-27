@@ -1,42 +1,23 @@
 {
     "model": "XGBoost",
-
-    "project_name": "DOW30",
-    "root_path": "data_dir",
-    "data_dict": {
-        "DOW30": {
-            "dataset_name": "DOW",
-            "full_stock_path": "DOW30"
-        },
-        "SSE30": {
-            "dataset_name": "SSE",
-            "full_stock_path": "SSE50"
-        },
-        "NASDAQ100": {
-            "dataset_name": "NAS",
-            "full_stock_path": "NASQ100"
-        }
-    },
-
-    "seq_len": 60,
-    "prediction_len": 1,
+    "project_name": "CSI300",
+    "prediction_len": 5,
     "rank_alpha": 1,
-
-    "batch_size": 32,
-    "num_workers": 1,
-    "use_gpu": true,
-
+    "batch_size": 16,
+    "num_workers": 0,
+    "use_gpu": false,
+    "seq_len": 5,
+    "train_stride": 1,
     "model_config": {
         "max_depth": 6,
-        "min_child_weight": 1,
+        "min_child_weight": 50,
         "subsample": 0.8,
         "colsample_bytree": 0.8,
         "gamma": 0,
         "reg_alpha": 0,
         "reg_lambda": 1,
-        "scale_pos_weight": 1,
-        "learning_rate": 0.1,
-        "n_estimators": 100,
-        "early_stopping_rounds": 10
+        "learning_rate": 0.05,
+        "n_estimators": 400,
+        "early_stopping_rounds": 30
     }
 }
