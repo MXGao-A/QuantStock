@@ -30,7 +30,19 @@ The models are trained on 2012–2016, early-stopped on 2017, and evaluated once
 
 ## At a glance
 
-RESULTS_AT_A_GLANCE
+| | |
+|---|---|
+| **Data** | Qlib China A-share daily dataset, point-in-time CSI 300 membership (597 stocks over 2012–2020, about 290 eligible per day) |
+| **Split** | train 2012–2016, validation 2017, test 2018-01-02 to 2020-09-23 (665 trading days), each period purged |
+| **Models** | LightGBM, XGBoost, LSTM, attention-LSTM, GRU, Transformer; MSE + pairwise ranking loss on cross-sectionally z-scored 5-day returns |
+| **Test rank IC** | 0.046 (GRU) to 0.062 (XGBoost); ICIR 0.30–0.52 |
+| **Top-30, 5-day rebalance, net of costs** | 11.7%–15.4% a year, Sharpe 0.53–0.65, vs CSI 300 4.4% (Sharpe 0.30) and equal-weight members 3.8% |
+| **Costs** | 0.05% buy, 0.15% sell; they take 6–9 points a year off gross returns (turnover 1.1–1.55 per rebalance) |
+| **Reference strategies** | random picks: −5.1% a year net; 5-day reversal: −1.4% net |
+| **Caveat** | one 2.7-year test path; net information ratios 0.62–0.84 correspond to t-statistics of only about 1.0–1.4 |
+
+All numbers come from running `./run_all.sh` in this repository (November 2026, 2 shared CPU cores); the
+per-run reports are committed in [`reports/`](reports/).
 
 ## Contents
 
@@ -61,11 +73,11 @@ For real results, download the Qlib dataset (about 200 MB, unpacked to `~/.qlib/
 ```bash
 python qlib_data.py --download           # or point --qlib-root at an existing copy
 python train.py --config model_config/lgbm_config.json --data qlib --topk 30 --hold 5   # ~30 s
-./run_all.sh                             # all six models + baselines + table + figure, ~15-20 min on 2 cores
+./run_all.sh                             # all six models + baselines + table + figure, ~20 min on 2 cores
 ```
 
 Each run writes `results/<project>_<model>/report.json` (config, split dates, rank IC, back-test tables),
-daily back-test CSVs, a NAV plot and the training log. Every run in this README peaked below 0.9 GB of RAM.
+daily back-test CSVs, a NAV plot and the training log. The runs in this README used 0.8–1.3 GB of RAM at peak.
 
 ## Data and timing
 
@@ -97,7 +109,47 @@ no label reaches into the next period. Feature standardisation uses training-per
 
 ## Results
 
-RESULTS_SECTION
+Produced by `./run_all.sh` (the table is `python summarize_results.py reports`). Each model was trained
+once with the committed config, early-stopped on the 2017 validation set, and evaluated once on the test
+period; no setting was chosen by looking at test results in this session. Top-30 stocks, rebalanced every
+5 trading days, 0.05% / 0.15% buy / sell costs.
+
+| model | valid rank IC | test rank IC (ICIR) | ann. return, net (gross) | Sharpe, net | max drawdown, net | excess vs CSI 300, net | info ratio, net | turnover / rebalance |
+|---|---|---|---|---|---|---|---|---|
+| LightGBM | 0.084 | 0.061 (0.50) | 12.6% (21.6%) | 0.57 | −28.1% | +8.6% | 0.71 | 1.55 |
+| XGBoost | 0.086 | 0.062 (0.52) | 13.1% (22.1%) | 0.59 | −27.2% | +9.1% | 0.76 | 1.54 |
+| LSTM | 0.080 | 0.049 (0.32) | 14.0% (21.6%) | 0.65 | −21.2% | +9.4% | 0.84 | 1.28 |
+| ALSTM | 0.068 | 0.055 (0.39) | 12.4% (20.0%) | 0.58 | −22.7% | +8.1% | 0.69 | 1.32 |
+| GRU | 0.049 | 0.046 (0.30) | 15.4% (22.9%) | 0.64 | −27.5% | +11.5% | 0.84 | 1.28 |
+| Transformer\* | 0.068 | 0.059 (0.37) | 11.7% (17.8%) | 0.53 | −31.8% | +8.2% | 0.62 | 1.07 |
+
+Same test period, same back-test (`python baselines.py`):
+
+| reference | ann. return | Sharpe | max drawdown |
+|---|---|---|---|
+| CSI 300 index (`SH000300`, price index) | 4.4% | 0.30 | −33.0% |
+| equal-weight CSI 300 members (daily rebalanced, no costs) | 3.8% | 0.28 | −33.7% |
+| random top-30 picks, mean of 5 seeds, net (gross) | −5.1% (3.7%) | −0.09 | −38.1% |
+| 5-day reversal top-30, net (gross) | −1.4% (7.5%) | 0.09 | −36.7% |
+
+"Excess" is the annualised arithmetic mean of the daily return difference. \*The Transformer was shrunk to
+fit the shared machine: 5 epochs on every second training day (`train_stride: 2`); it still took 10.6
+minutes and 1.3 GB, the other models 1–3 minutes and about 0.8 GB.
+
+**How to read this.**
+
+- All six models rank stocks better than chance out of sample (daily rank IC 0.05–0.06, positive in every
+  model) and their top-30 portfolios beat both the index and the random portfolio, which loses about 9
+  points a year to costs. The tree models have the highest rank IC; the neural models' higher returns
+  here are within noise of each other.
+- The evidence is thin. It is one 2.7-year path, the six models are strongly correlated with each other
+  (see the figure), and an information ratio of 0.6–0.8 over 2.7 years is a t-statistic of roughly
+  1.0–1.4, not statistically significant.
+- Costs matter: they cost 6–9 points a year at this turnover. The model does not see costs when it ranks;
+  a turnover penalty or a longer holding period would be the obvious next step.
+- The CSI 300 benchmark is a price index while the stock prices are dividend-adjusted, which flatters the
+  strategy by roughly the index dividend yield (about 2% a year). The equal-weight member portfolio uses
+  the same adjusted prices and is the cleaner comparison; it did slightly worse than the index here.
 
 ## What was changed
 
@@ -184,7 +236,22 @@ Found while reviewing the interrupted rewrite (November 2026):
 
 ## Status and limitations
 
-STATUS_SECTION
+- **Back-test realism.** No slippage or market impact beyond the fixed cost rates; fills at the open
+  price; limit moves approximated by a ±9.5% open gap for every stock (ST stocks have ±5% limits and
+  ChiNext/STAR boards ±20% since 2020); delisted stocks keep their last price; no position-size or
+  liquidity limits.
+- **Data quirks.** The Qlib copy ends on 2020-09-25 and has no stock prices on 2019-04-29 and 2019-04-30
+  (the index does); positions are held through the gap and the move is booked on the next available day.
+  The dataset's own adjustment and membership files are taken as given.
+- **Not tuned.** Hyperparameters are the committed defaults (small networks, `seq_len` 20 for the nets,
+  5 for the trees). No search was run, so the numbers say little about the best achievable result.
+- **Shrunk for the machine.** The Transformer was trained for 5 epochs on half the training days; the
+  networks have one recurrent / attention layer and 32–64 hidden units.
+- **Not wired in.** `models/` also holds GAT, GCN, TCN, Mamba and diffusion architectures from the
+  April 2025 version; they are not connected to the current pipeline (Mamba needs `mamba_ssm`, the diffusion
+  model needs `denoising_diffusion_pytorch`). `experimental/` holds the unported drafts.
+- **CI** runs the pytest suite on synthetic data only (CPU torch); the real-data runs above were done
+  locally and are not part of CI.
 
 ## Credits and licence
 

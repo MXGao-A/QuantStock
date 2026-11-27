@@ -49,7 +49,11 @@ def figure(root: str, path: str, topk: int = 30, hold: int = 5) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import pandas as pd
-    files = sorted(glob.glob(os.path.join(root, "*", "backtest_results", "*", f"daily_top{topk}_hold{hold}.csv")))
+    import matplotlib.dates as mdates
+    files = glob.glob(os.path.join(root, "*", "backtest_results", "*", f"daily_top{topk}_hold{hold}.csv"))
+    order = list(COLORS)
+    rank = lambda f: order.index(m) if (m := os.path.basename(os.path.dirname(f)).split("_", 1)[1]) in order else 99
+    files = sorted(files, key=rank)
     fig, ax = plt.subplots(figsize=(9, 4.4))
     ref = None
     ends = []
@@ -85,8 +89,9 @@ def figure(root: str, path: str, topk: int = 30, hold: int = 5) -> None:
     ax.grid(axis="y", color="#e6e6e6", lw=0.8)
     ax.legend(fontsize=8, frameon=False, ncol=2, loc="upper left")
     ax.margins(x=0)
-    fig.subplots_adjust(right=0.86)
-    fig.tight_layout(rect=(0, 0, 0.9, 1))
+    ax.xaxis.set_major_locator(mdates.MonthLocator(bymonth=(1, 7)))
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+    fig.tight_layout(rect=(0, 0, 0.93, 1))
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     fig.savefig(path, dpi=130)
     plt.close(fig)

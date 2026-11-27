@@ -1,0 +1,8 @@
+panel: 2334 days x 597 stocks x 13 features; split days train/valid/test = [1174, 238, 665]
+                                 ann_return  ann_vol  sharpe  max_drawdown  excess_ann  info_ratio
+random (mean of 5 seeds), net       -0.0508   0.2426 -0.0938       -0.3814     -0.0922     -1.0400
+random (mean of 5 seeds), gross      0.0369   0.2425  0.2704       -0.3375     -0.0039     -0.0398
+5-day reversal, net                 -0.0138   0.2744  0.0872       -0.3669     -0.0454     -0.3403
+5-day reversal, gross                0.0754   0.2746  0.4026       -0.3265      0.0412      0.3077
+benchmark index                      0.0439   0.2292  0.3025       -0.3302         NaN         NaN
+equal-weight universe                0.0378   0.2352  0.2760       -0.3371         NaN         NaN

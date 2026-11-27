@@ -1,0 +1,112 @@
+{
+  "model": "LSTM",
+  "data": "qlib",
+  "config": {
+    "model": "LSTM",
+    "project_name": "CSI300",
+    "prediction_len": 5,
+    "rank_alpha": 1,
+    "batch_size": 8,
+    "num_workers": 0,
+    "use_gpu": false,
+    "seq_len": 20,
+    "learning_rate": 0.001,
+    "train_epochs": 10,
+    "train_stride": 1,
+    "early_stopping": 3,
+    "model_config": {
+      "hidden_size": 32,
+      "num_layers": 1,
+      "dropout": 0.0,
+      "attention": false,
+      "noise_level": 0.0,
+      "d_ff": 64,
+      "c_out": 1
+    },
+    "out_dir": null,
+    "checkpoint_dir": "results/CSI300_LSTM/checkpoints"
+  },
+  "n_stocks_loaded": 597,
+  "splits": {
+    "train": [
+      "2012-01-01",
+      "2016-12-31"
+    ],
+    "valid": [
+      "2017-01-01",
+      "2017-12-31"
+    ],
+    "test": [
+      "2018-01-01",
+      "2020-09-25"
+    ]
+  },
+  "valid": {
+    "rank_ic": 0.0797009416080334,
+    "rank_icir": 0.4480799166880806,
+    "days": 238
+  },
+  "test": {
+    "rank_ic": 0.04853736870152654,
+    "rank_icir": 0.31919815682304337,
+    "days": 656
+  },
+  "backtests": [
+    {
+      "topk": 30,
+      "hold": 5,
+      "table": {
+        "strategy (net of costs)": {
+          "total_return": 0.41469,
+          "ann_return": 0.140493,
+          "ann_vol": 0.251652,
+          "sharpe": 0.649156,
+          "sortino": 0.907935,
+          "max_drawdown": -0.212355,
+          "excess_ann": 0.094025,
+          "tracking_error": 0.111848,
+          "info_ratio": 0.840651
+        },
+        "strategy (gross)": {
+          "total_return": 0.674253,
+          "ann_return": 0.215672,
+          "ann_vol": 0.251832,
+          "sharpe": 0.902477,
+          "sortino": 1.277876,
+          "max_drawdown": -0.174467,
+          "excess_ann": 0.157937,
+          "tracking_error": 0.112169,
+          "info_ratio": 1.408024
+        },
+        "benchmark index": {
+          "total_return": 0.120011,
+          "ann_return": 0.043885,
+          "ann_vol": 0.229173,
+          "sharpe": 0.30255,
+          "sortino": 0.421753,
+          "max_drawdown": -0.330169,
+          "excess_ann": NaN,
+          "tracking_error": NaN,
+          "info_ratio": NaN
+        },
+        "equal-weight universe": {
+          "total_return": 0.102958,
+          "ann_return": 0.037833,
+          "ann_vol": 0.235236,
+          "sharpe": 0.275987,
+          "sortino": 0.386175,
+          "max_drawdown": -0.337095,
+          "excess_ann": NaN,
+          "tracking_error": NaN,
+          "info_ratio": NaN
+        }
+      },
+      "avg_turnover_per_rebalance": 1.2814793435604372,
+      "total_cost": 0.16865527338600378,
+      "start": "2018-01-02",
+      "end": "2020-09-23"
+    }
+  ],
+  "runtime_sec": 140.5,
+  "peak_rss_mb": 821.1
+}
